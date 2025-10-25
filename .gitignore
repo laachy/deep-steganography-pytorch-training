@@ -1,0 +1,11 @@
+# Ignore everything
+*
+
+# But track all directories (needed to recurse into subdirectories)
+!*/
+
+# Track all .py files
+!*.py
+
+!.gitignore
+!requirements.txt

@@ -77,7 +77,7 @@ class Experiment:
         return model
 
     def load_best_model(self):
-        ckpt = torch.load(f"{self.model_path}/{CKPT_NAME}")
+        ckpt = torch.load(f"{self.model_path}/{CKPT_NAME}", map_location=self.trainer.device)
         #hp = ckpt.get("hparams", {})
         #hp.pop("batch_size")
         #if "activation_fn" in hp: hp["activation_fn"] = str_to_activation(hp["activation_fn"])

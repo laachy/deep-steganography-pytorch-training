@@ -13,7 +13,7 @@ class Study:
         
     def pruner(self):
         self.pruner = optuna.pruners.MedianPruner(
-            n_startup_trials=5,   # don’t prune until we have some finished trials
+            n_startup_trials=2,   # don’t prune until we have some finished trials
             n_warmup_steps=0,     # let each trial run a couple epochs before judging
             interval_steps=1      # check every epoch
         )
@@ -31,7 +31,7 @@ A way to run an experiment: build model, train, evaluate
 '''
 
 import torch, gc, shutil
-from Data.handler import ResultHandler
+from Data.handler import SteganographyResultHandler
 from Training.trainer import Trainer
 from config import CKPT_NAME
 from Utils.model_utils import str_to_activation, str_to_optimiser
@@ -43,8 +43,7 @@ class Experiment:
         self.epochs = epochs
         self.model_path = model_path
 
-        self.output_size = len(self.dm.classes())
-        self.handler = ResultHandler(self.dm, tb=True, model_dir=model_path)
+        self.handler = SteganographyResultHandler(self.dm, tb=True, model_dir=model_path)
         self.trainer = Trainer(self.handler)
 
     def save_best_model(self, study, trial):
@@ -53,28 +52,45 @@ class Experiment:
             if not best_path:
                 return
 
-            images, labels = next(iter(self.dm.val_dataloader(1)))
-            self.handler.log_graph(images)
+            #images, labels = next(iter(self.dm.val_dataloader(1)))
+            #self.handler.log_graph(images)
 
             dst = f"{self.model_path}/{CKPT_NAME}"
             shutil.copyfile(best_path, dst)
 
+    def _rebuild_from_trial_params(self, trial_params):
+        class MockTrial:
+            def __init__(self, params):
+                self.params = params
+            
+            def suggest_categorical(self, name, choices):
+                return self.params.get(name, choices[0])
+            
+            def suggest_int(self, name, low, high, step=1):
+                return self.params.get(name, low)
+            
+            def suggest_float(self, name, low, high, log=False):
+                return self.params.get(name, low)
+
+        mock_trial = MockTrial(trial_params)
+        model, _ = self.model_cls.build_for_experiment(mock_trial)
+        return model
+
     def load_best_model(self):
         ckpt = torch.load(f"{self.model_path}/{CKPT_NAME}")
-        hp = ckpt.get("hparams", {})
-        hp.pop("batch_size")
-        if "activation_fn" in hp: hp["activation_fn"] = str_to_activation(hp["activation_fn"])
-        if "optimiser" in hp: hp["optimiser"] = str_to_optimiser(hp["optimiser"])
+        #hp = ckpt.get("hparams", {})
+        #hp.pop("batch_size")
+        #if "activation_fn" in hp: hp["activation_fn"] = str_to_activation(hp["activation_fn"])
+        #if "optimiser" in hp: hp["optimiser"] = str_to_optimiser(hp["optimiser"])
 
-        model = self.model_cls(len(self.dm.classes()), **hp)
-        state = ckpt["state_dict"]
-        model.load_state_dict(state, strict=True)
+        model = self._rebuild_from_trial_params(ckpt["hparams"])
+        model.load_state_dict(ckpt["state_dict"], strict=True)
 
         return model
 
     def train(self, trial=None):
         try:            
-            model, batch_size = self.model_cls.build_for_experiment(self.output_size, trial)    # create model
+            model, batch_size = self.model_cls.build_for_experiment(trial)    # create model
 
             # data retrieval and setup
             train_loader = self.dm.train_dataloader(batch_size)
@@ -105,10 +121,3 @@ class Experiment:
         test_loader = self.dm.test_dataloader(batch_size=32)
 
         self.trainer.test(model, test_loader)
-
-
-        
-
-        
-
-

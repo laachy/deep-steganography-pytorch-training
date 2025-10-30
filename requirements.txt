@@ -2,3 +2,5 @@ optuna
 torch
 torchmetrics
 tensorboard
+torchvision
+matplotlib

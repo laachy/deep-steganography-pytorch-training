@@ -1,12 +1,14 @@
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from torchvision import datasets, transforms
+import random
 
 class DataModule:
-    def __init__(self, transform, train_ds=None, val_ds=None, test_ds=None, train_root=None, val_root=None, test_root=None, num_workers=4):
+    def __init__(self, transform, train_ds=None, val_ds=None, test_ds=None, train_root=None, val_root=None, test_root=None, num_workers=4, max_samples=None):
         self.num_workers = num_workers
         self.pin = torch.cuda.is_available()
         self.tfm = transform
+        self.max_samples = max_samples
 
         # TODO: CHANGE TO CHECK INDIVIDUALLY TO ALLOW MIXED METHODS OF DATA DEFINITION AND NOT REQUIRE TEST
         if train_ds and val_ds and test_ds:
@@ -18,9 +20,19 @@ class DataModule:
 
     # setup using an on disk path
     def setup(self, train_root, val_root, test_root, transform):
-        self.train_ds = datasets.ImageFolder(root=train_root, transform=transform)
-        self.val_ds = datasets.ImageFolder(root=val_root, transform=transform)
-        self.test_ds = datasets.ImageFolder(root=test_root, transform=transform)
+        full_train = datasets.ImageFolder(root=train_root, transform=transform)
+        full_val = datasets.ImageFolder(root=val_root, transform=transform)
+        full_test = datasets.ImageFolder(root=test_root, transform=transform)
+
+        self.train_ds = self._maybe_subset(full_train, self.max_samples)
+        self.val_ds = self._maybe_subset(full_val, self.max_samples // 5 if self.max_samples else None)
+        self.test_ds = self._maybe_subset(full_test, self.max_samples // 5 if self.max_samples else None)
+
+    def _maybe_subset(self, dataset, max_samples):
+        if max_samples is not None and len(dataset) > max_samples:
+                indices = random.sample(range(len(dataset)), max_samples)
+                return Subset(dataset, indices)
+        return dataset
         
     def train_dataloader(self, batch_size):
         return DataLoader(self.train_ds, batch_size=batch_size, shuffle=True, num_workers=self.num_workers, pin_memory=self.pin)
@@ -46,6 +58,9 @@ class DataModule:
 
     def denorm(self, input):
         norms = self.find_normalise(self.tfm)
+
+        if not norms:
+            return input.clamp(0, 1)
 
         mean = torch.tensor(norms[-1].mean)
         std = torch.tensor(norms[-1].std)

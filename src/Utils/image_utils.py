@@ -49,6 +49,42 @@ def image_grid(images, preds, class_names):
 
     return fig
 
+def steganography_grid(secrets, covers, containers, revealed, denorm_fn, num_images=4):
+    # Limit to num_images
+    n = min(num_images, covers.shape[0])
+    
+    # Denormalize 
+    covers = denorm_fn(covers[:n])
+    secrets = denorm_fn(secrets[:n])
+    containers = denorm_fn(containers[:n])
+    revealed = denorm_fn(revealed[:n])
+    
+    # Convert to numpy and move channels [B, C, H, W] -> [B, H, W, C]
+    covers = covers.cpu().permute(0, 2, 3, 1).numpy()
+    secrets = secrets.cpu().permute(0, 2, 3, 1).numpy()
+    containers = containers.cpu().permute(0, 2, 3, 1).numpy()
+    revealed = revealed.cpu().permute(0, 2, 3, 1).numpy()
+    
+    fig, axes = plt.subplots(n, 4, figsize=(16, 4*n))
+    
+    # Column titles
+    col_titles = ['Cover', 'Secret', 'Container', 'Revealed']
+    
+    for i in range(n):
+        for j, (img, title) in enumerate(zip(
+            [covers[i], secrets[i], containers[i], revealed[i]], 
+            col_titles
+        )):
+            axes[i, j].imshow(img)
+            axes[i, j].axis('off')
+            
+            # Add title only on first row
+            if i == 0:
+                axes[i, j].set_title(title, fontsize=14, fontweight='bold', pad=10)
+    
+    plt.tight_layout()
+    return fig
+
 
 
 

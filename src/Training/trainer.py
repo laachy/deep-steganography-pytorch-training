@@ -1,5 +1,5 @@
 import torch
-from Data.result import Result
+from Data.result import SteganographyResult
 
 def get_default_device():
     if torch.cuda.is_available():
@@ -43,22 +43,29 @@ class Trainer:
         grad_ctx = torch.enable_grad() if train else torch.inference_mode()
 
         with grad_ctx: # enabled only during training
-            result = Result(mode, len(loader))
-            for inputs, targets in loader:
-                inputs, targets = inputs.to(self.device, non_blocking=True), targets.to(self.device, non_blocking=True, dtype=torch.long)
+            result = SteganographyResult(mode, len(loader))
+            for batch, _ in loader:
+                covers = batch[:len(batch)//2]
+                secrets = batch[len(batch)//2:]
+
+                secrets, covers = secrets.to(self.device, non_blocking=True), covers.to(self.device, non_blocking=True)
                 if train:
                     self.optimiser.zero_grad(set_to_none=True)  # ensure reset gradient
 
                 with torch.autocast(device_type=self.device.type, dtype=self.autocast_dtype):
-                    outputs = self.model(inputs)
-                    loss = self.model.loss(outputs, targets)
+                    container, revealed = self.model(secrets, covers)
+                    loss = self.model.loss(secrets, covers, container, revealed)
 
                 if train:
-                    loss.backward()
+                    loss["total"].backward()
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
                     self.optimiser.step()   # update the parameters (perform optimization)
                     self.scheduler.step()
 
-                result.update_batch(outputs.detach().cpu(), targets.detach().cpu(), loss.item())
+                        
+
+                input = (secrets.detach().cpu(), covers.detach().cpu(), container.detach().cpu(), revealed.detach().cpu())
+                result.update_batch(loss, input)
 
         if self.handler:
             self.handler.end_epoch(result)

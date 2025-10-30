@@ -1,32 +1,40 @@
 from torchmetrics.functional import accuracy, confusion_matrix
 from torchmetrics.functional.classification import multiclass_average_precision
 import torch
+from typing import Literal
 
-class Result:
-    def __init__(self, name, size):
+class SteganographyResult:
+    def __init__(self, name: Literal["train", "val", "test"], size: int):
         self.name = name
-
-        self.preds = []
-        self.targets = []
-        self.running_loss = 0.0
         self.n = size
 
+        self.running_total_loss = 0.0
+        self.running_cover_loss = 0.0
+        self.running_secret_loss = 0.0
+
+        self.secrets = []
+        self.covers = []
+        self.containers = []
+        self.revealeds = []
+
     # update epoch metrics at the end of the batch
-    def update_batch(self, preds, targets, loss):
-        self.preds.append(preds)
-        self.targets.append(targets)
-        self.running_loss += loss
+    def update_batch(self, loss, input):
+        self.running_total_loss += loss['total']
+        self.running_cover_loss += loss['cover']
+        self.running_secret_loss += loss['secret']
 
-    def compute_train(self, n_classes):
-        preds = torch.cat(self.preds)
-        targets = torch.cat(self.targets)
-        probs = torch.softmax(preds, dim=1)
-        pred_labels = probs.argmax(dim=1)
+        secrets, covers, containers, revealeds = input
+        self.secrets.append(secrets)
+        self.covers.append(covers)
+        self.containers.append(containers)
+        self.revealeds.append(revealeds)
 
-        out = {"loss": self.running_loss / self.n}
-        out["acc"] = accuracy(probs, targets, "multiclass", num_classes=n_classes).item()
-        out["map"] = multiclass_average_precision(probs, targets, num_classes=n_classes, average="macro").item()
-        out["cm"] = confusion_matrix(pred_labels, targets, "multiclass", num_classes=n_classes).numpy()
+    def compute_train(self):
+        out = {
+            "loss": self.running_total_loss / self.n,
+            "cover_loss": self.running_cover_loss / self.n,
+            "secret_loss": self.running_secret_loss / self.n,
+        }
 
         return out
 
